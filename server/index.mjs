@@ -208,7 +208,8 @@ function createOrder({ showId, seatIds, guestName, guestEmail, mode, channel }) 
 
     const reservationId = randomUUID();
     const now = new Date();
-    const status = mode === 'pay' || mode === 'sell' ? 'payment_pending' : 'reserved';
+    const soldAtBoxOffice = mode === 'sell' && channel === 'box-office';
+    const status = soldAtBoxOffice ? 'paid' : mode === 'pay' ? 'payment_pending' : 'reserved';
     const expiresAt = status === 'payment_pending' ? new Date(now.getTime() + 30 * 60 * 1000).toISOString() : null;
     db.prepare(`
       INSERT INTO reservations (id, code, show_id, guest_name, guest_email, status, channel, created_at, hold_expires_at)
@@ -216,6 +217,14 @@ function createOrder({ showId, seatIds, guestName, guestEmail, mode, channel }) 
     `).run(reservationId, `VG-${randomBytes(4).toString('hex').toUpperCase()}`, showId, guestName.trim(), guestEmail.trim().toLowerCase(), status, channel, now.toISOString(), expiresAt);
     const addSeat = db.prepare('INSERT INTO reservation_seats (reservation_id, seat_id, price) VALUES (?, ?, ?)');
     for (const seat of seats) addSeat.run(reservationId, seat.id, seat.price);
+    if (soldAtBoxOffice) {
+      const addTicket = db.prepare(
+        'INSERT INTO tickets (id, reservation_id, seat_id, ticket_code, price, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      for (const seat of seats) {
+        addTicket.run(randomUUID(), reservationId, seat.id, `VG-${randomBytes(4).toString('hex').toUpperCase()}`, seat.price, now.toISOString());
+      }
+    }
     return { reservationId, seats };
   });
 
@@ -423,21 +432,29 @@ app.post('/api/cashier/orders', staffOnly, (req, res) => {
     mode: mode === 'sell' ? 'sell' : 'reserve',
     channel: 'box-office',
   });
-  if (mode === 'sell') setReservationPaid(order.reservationId);
   res.status(201).json(getReservation(order.reservationId));
 });
 
 app.get('/api/cashier/reservations', staffOnly, (_req, res) => {
-  res.json(listReservations({ status: 'reserved' }).filter(item => item.channel === 'box-office'));
+  res.json(listReservations({ status: 'reserved' }));
 });
 
 app.post('/api/cashier/reservations/:reservationId/sell', staffOnly, (req, res) => {
   const id = req.params.reservationId;
-  const reservation = db.prepare('SELECT * FROM reservations WHERE id = ?').get(id);
-  if (!reservation) fail(404, 'A foglalás nem található.');
-  if (reservation.status !== 'reserved') fail(409, 'Csak aktív, még ki nem fizetett foglaláshoz adható ki jegy.');
-  db.prepare("UPDATE reservations SET status = 'payment_pending', channel = 'box-office' WHERE id = ?").run(id);
-  setReservationPaid(id);
+  const sell = db.transaction(() => {
+    const reservation = db.prepare('SELECT * FROM reservations WHERE id = ?').get(id);
+    if (!reservation) fail(404, 'A foglalás nem található.');
+    if (reservation.status !== 'reserved') fail(409, 'Csak aktív, még ki nem fizetett foglaláshoz adható jegy.');
+    db.prepare("UPDATE reservations SET status = 'paid', channel = 'box-office' WHERE id = ?").run(id);
+    const seats = db.prepare('SELECT seat_id, price FROM reservation_seats WHERE reservation_id = ?').all(id);
+    const addTicket = db.prepare(
+      'INSERT INTO tickets (id, reservation_id, seat_id, ticket_code, price, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    for (const seat of seats) {
+      addTicket.run(randomUUID(), id, seat.seat_id, `VG-${randomBytes(4).toString('hex').toUpperCase()}`, seat.price, new Date().toISOString());
+    }
+  });
+  sell.immediate();
   res.json(getReservation(id));
 });
 
