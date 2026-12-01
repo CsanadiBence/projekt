@@ -87,7 +87,13 @@ export interface StaffUser {
 
 export interface Meta {
   venues: { id: number; name: string; address: string }[];
-  rooms: { id: number; venueId: number; name: string }[];
+  rooms: {
+    id: number;
+    venueId: number;
+    name: string;
+    rowCount: number;
+    seatsPerRow: number;
+  }[];
   films: {
     id: number;
     title: string;
@@ -114,7 +120,7 @@ export interface Session {
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = 'http://localhost:3000/api';
+  private readonly baseUrl = '/api';
   private readonly tokenKey = 'vigado-session';
 
   get token(): string | null {
@@ -226,8 +232,56 @@ export class ApiService {
     ));
   }
 
+  updateFilm(filmId: number, data: {
+    title: string;
+    genre: string;
+    durationMinutes: number;
+    description: string;
+  }): Promise<{ updated: boolean }> {
+    return this.put(`/admin/films/${filmId}`, data);
+  }
+
   createShow(data: { filmId: number; roomId: number; startsAt: string; basePrice: number }): Promise<{ id: number }> {
     return this.post('/admin/shows', data);
+  }
+
+  updateShow(showId: number, data: { startsAt: string; basePrice: number }): Promise<{ updated: boolean }> {
+    return this.patch(`/admin/shows/${showId}`, data);
+  }
+
+  archiveShow(showId: number): Promise<{ archived: boolean }> {
+    return this.post(`/admin/shows/${showId}/archive`, {});
+  }
+
+  createVenue(data: { name: string; address: string }): Promise<{ id: number }> {
+    return this.post('/admin/venues', data);
+  }
+
+  updateVenue(venue: { id: number; name: string; address: string }): Promise<{ updated: boolean }> {
+    return this.patch(`/admin/venues/${venue.id}`, { name: venue.name, address: venue.address });
+  }
+
+  createRoom(data: {
+    venueId: number;
+    name: string;
+    rowCount: number;
+    seatsPerRow: number;
+    frontSector: string;
+    rearSector: string;
+  }): Promise<{ id: number }> {
+    return this.post(`/admin/venues/${data.venueId}/rooms`, data);
+  }
+
+  updateRoom(data: {
+    id: number;
+    venueId: number;
+    name: string;
+    rowCount: number;
+    seatsPerRow: number;
+    frontSector: string;
+    rearSector: string;
+  }): Promise<{ updated: boolean }> {
+    return this.patch(`/admin/rooms/${data.id}`, data);
   }
 
   updateSeat(showId: number, seat: Seat, blocked = seat.status === 'blocked'): Promise<{ updated: boolean }> {

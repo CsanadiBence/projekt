@@ -83,7 +83,7 @@
               <article class="show-card">
                 <div class="poster" [class.poster-one]="show.filmId % 4 === 1" [class.poster-two]="show.filmId % 4 === 2" [class.poster-three]="show.filmId % 4 === 3" [class.poster-four]="show.filmId % 4 === 0">
                   @if (show.posterUrl) {
-                    <img [src]="'http://localhost:3000' + show.posterUrl" [alt]="show.title + ' plakátja'">
+                    <img [src]="show.posterUrl" [alt]="show.title + ' plakátja'">
                   } @else {
                     <span class="poster-seal" aria-hidden="true">V</span>
                     <span class="poster-genre">{{ show.genre }}</span>
@@ -290,6 +290,16 @@
                 <button class="button button-dark" type="submit" [disabled]="busy()">Film mentése</button>
               </form>
 
+              <form class="panel-card" (ngSubmit)="saveFilm()">
+                <p class="eyebrow">FILM ADATAINAK SZERKESZTÉSE</p><h2>Meglévő film</h2>
+                <label>Film kiválasztása<select name="editFilm" [ngModel]="editFilmId()" (ngModelChange)="selectFilmForEditing($event)"><option value="">Válassz filmet</option>@for (film of meta()?.films ?? []; track film.id) { <option [value]="film.id">{{ film.title }}</option> }</select></label>
+                @if (editFilmId()) {
+                  <label>Cím<input name="editFilmTitle" [(ngModel)]="editFilmTitle" required></label>
+                  <div class="form-row"><label>Műfaj<input name="editFilmGenre" [(ngModel)]="editFilmGenre" required></label><label>Játékidő (perc)<input name="editFilmDuration" type="number" min="1" max="600" [(ngModel)]="editFilmDuration" required></label></div>
+                  <label>Leírás<textarea name="editFilmDescription" rows="3" [(ngModel)]="editFilmDescription" required></textarea></label>
+                  <button class="button button-outline" type="submit">Film adatainak mentése</button>
+                }
+              </form>
               <form class="panel-card" (ngSubmit)="createShow()">
                 <p class="eyebrow">ÚJ MŰSORIDŐPONT</p><h2>Előadás hozzáadása</h2>
                 <label>Film
@@ -322,6 +332,64 @@
               <label>Új plakát<input type="file" accept="image/jpeg,image/png,image/webp" (change)="selectPoster($event)" required></label>
               <button class="button button-outline" type="submit">Plakát feltöltése</button>
             </form>
+
+            <div class="admin-columns">
+              <form class="panel-card" (ngSubmit)="createVenue()">
+                <p class="eyebrow">HELYSZÍNKEZELÉS</p><h2>Új mozihelyszín</h2>
+                <label>Helyszín neve<input name="venueName" [(ngModel)]="newVenueName" required></label>
+                <label>Cím<input name="venueAddress" [(ngModel)]="newVenueAddress" required></label>
+                <button class="button button-dark" type="submit">Helyszín létrehozása</button>
+              </form>
+              <form class="panel-card" (ngSubmit)="createRoom()">
+                <p class="eyebrow">TEREM ÉS ÜLÉSREND</p><h2>Új terem</h2>
+                <label>Mozihelyszín<select name="newRoomVenue" [(ngModel)]="newRoomVenueId" required>@for (venue of meta()?.venues ?? []; track venue.id) { <option [value]="venue.id">{{ venue.name }}</option> }</select></label>
+                <label>Terem neve<input name="newRoomName" [(ngModel)]="newRoomName" required></label>
+                <div class="form-row">
+                  <label>Sorok (1–26)<input name="roomRows" type="number" min="1" max="26" [(ngModel)]="newRoomRows" required></label>
+                  <label>Székek soronként<input name="roomSeats" type="number" min="1" max="30" [(ngModel)]="newRoomSeatsPerRow" required></label>
+                </div>
+                <div class="form-row">
+                  <label>Első fél szektora<input name="roomFrontSector" [(ngModel)]="newRoomFrontSector" required></label>
+                  <label>Hátsó fél szektora<input name="roomRearSector" [(ngModel)]="newRoomRearSector" required></label>
+                </div>
+                <button class="button button-dark" type="submit">Terem és ülésrend mentése</button>
+              </form>
+            </div>
+
+            <div class="panel-card venue-edit-list">
+              <p class="eyebrow">HELYSZÍNEK SZERKESZTÉSE</p><h2>Mozihelyszínek</h2>
+              @for (venue of meta()?.venues ?? []; track venue.id) {
+                <div class="venue-edit-row">
+                  <label>Helyszín neve<input [name]="'venue-name-' + venue.id" [ngModel]="venueDrafts()[venue.id]?.name ?? venue.name" (ngModelChange)="setVenueDraft(venue.id, 'name', $event)"></label>
+                  <label>Cím<input [name]="'venue-address-' + venue.id" [ngModel]="venueDrafts()[venue.id]?.address ?? venue.address" (ngModelChange)="setVenueDraft(venue.id, 'address', $event)"></label>
+                  <button class="button button-outline button-small" type="button" (click)="saveVenue(venue.id)">Mentés</button>
+                </div>
+              }
+            </div>
+
+            <div class="admin-columns">
+              <form class="panel-card" (ngSubmit)="saveRoom()">
+                <p class="eyebrow">MEGLÉVŐ TEREM SZERKESZTÉSE</p><h2>Székelrendezés módosítása</h2>
+                <label>Terem kiválasztása<select name="editRoom" [ngModel]="editRoomId()" (ngModelChange)="selectRoomForEditing($event)"><option value="">Válassz termet</option>@for (room of meta()?.rooms ?? []; track room.id) { <option [value]="room.id">{{ room.name }} · {{ venueName(room.venueId) }}</option> }</select></label>
+                @if (editRoomId()) {
+                  <label>Terem neve<input name="editRoomName" [(ngModel)]="editRoomName" required></label>
+                  <div class="form-row"><label>Sorok<input name="editRoomRows" type="number" min="1" max="26" [(ngModel)]="editRoomRows" required></label><label>Szék soronként<input name="editRoomSeats" type="number" min="1" max="30" [(ngModel)]="editRoomSeatsPerRow" required></label></div>
+                  <div class="form-row"><label>Első fél szektora<input name="editRoomFront" [(ngModel)]="editRoomFrontSector" required></label><label>Hátsó fél szektora<input name="editRoomRear" [(ngModel)]="editRoomRearSector" required></label></div>
+                  <p class="form-note">A székelrendezés csak olyan teremben módosítható, amelyhez még nincs aktív foglalás vagy eladott jegy.</p>
+                  <button class="button button-outline" type="submit">Terem beállításainak mentése</button>
+                }
+              </form>
+              <form class="panel-card" (ngSubmit)="saveShow()">
+                <p class="eyebrow">MŰSORIDŐPONT SZERKESZTÉSE</p><h2>Előadás módosítása</h2>
+                <label>Előadás<select name="editShow" [ngModel]="adminShowId()" (ngModelChange)="chooseAdminShow($event)">@for (show of overview()?.shows ?? []; track show.id) { <option [value]="show.id">{{ show.title }} · {{ date(show.startsAt) }}</option> }</select></label>
+                @if (selectedAdminShow(); as show) {
+                  <label>Kezdés<input name="editShowStartsAt" type="datetime-local" [(ngModel)]="editShowStartsAt" required></label>
+                  <label>Alapár (Ft)<input name="editShowBasePrice" type="number" min="0" [(ngModel)]="editShowBasePrice" required></label>
+                  <div class="form-row"><button class="button button-dark" type="submit">Módosítások mentése</button><button class="button button-quiet" type="button" (click)="archiveShow(show)">Előadás levétele</button></div>
+                  <p class="form-note">A már lefoglalt vagy eladott jegyekkel rendelkező előadás nem vehető le a műsorról.</p>
+                }
+              </form>
+            </div>
 
             <div class="panel-card seat-admin-panel">
               <div class="section-heading compact-heading"><div><p class="eyebrow">ÁRAZÁS ÉS ÜLŐHELYEK</p><h2>Terem beállítása</h2></div>

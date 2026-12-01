@@ -32,6 +32,9 @@ export class App implements OnInit {
   readonly adminSeats = signal<Seat[]>([]);
   readonly adminSeatId = signal<string | null>(null);
   readonly adminSectorPrices = signal<Record<string, number | null>>({});
+  readonly venueDrafts = signal<Record<number, { name: string; address: string }>>({});
+  readonly editRoomId = signal<number | null>(null);
+  readonly editFilmId = signal<number | null>(null);
   readonly sales = signal<ReservationSummary[]>([]);
   readonly cashierSeats = signal<Seat[]>([]);
   readonly cashierShowId = signal<number | null>(null);
@@ -78,9 +81,28 @@ export class App implements OnInit {
   filmDescription = '';
   filmPoster: File | null = null;
   filmForPosterId = '';
+  editFilmTitle = '';
+  editFilmGenre = '';
+  editFilmDuration = 100;
+  editFilmDescription = '';
   newShowFilmId = '';
   newShowStartsAt = '';
   newShowBasePrice = 2500;
+  editShowStartsAt = '';
+  editShowBasePrice = 2500;
+  newVenueName = '';
+  newVenueAddress = '';
+  newRoomVenueId = '1';
+  newRoomName = '';
+  newRoomRows = 6;
+  newRoomSeatsPerRow = 8;
+  newRoomFrontSector = 'Erkély';
+  newRoomRearSector = 'Földszint';
+  editRoomName = '';
+  editRoomRows = 4;
+  editRoomSeatsPerRow = 8;
+  editRoomFrontSector = 'Erkély';
+  editRoomRearSector = 'Földszint';
   newStaffName = '';
   newStaffEmail = '';
   newStaffPassword = '';
@@ -107,6 +129,10 @@ export class App implements OnInit {
     try {
       const [meta, shows] = await Promise.all([this.api.getMeta(), this.api.getShows()]);
       this.meta.set(meta);
+      this.venueDrafts.set(Object.fromEntries(meta.venues.map(venue => [
+        venue.id,
+        { name: venue.name, address: venue.address },
+      ])));
       this.shows.set(shows);
       if (!this.newShowStartsAt) this.newShowStartsAt = this.defaultShowTime();
     } catch (error) {
@@ -289,7 +315,65 @@ export class App implements OnInit {
     const showId = Number(value);
     if (!Number.isInteger(showId)) return;
     this.adminShowId.set(showId);
+    const show = this.overview()?.shows.find(item => item.id === showId);
+    if (show) {
+      this.editShowStartsAt = this.toLocalInputValue(show.startsAt);
+      this.editShowBasePrice = show.basePrice;
+    }
     await this.loadAdminSeats(showId);
+  }
+
+  setVenueDraft(venueId: number, field: 'name' | 'address', value: string): void {
+    this.venueDrafts.update(drafts => ({
+      ...drafts,
+      [venueId]: { ...drafts[venueId], [field]: value },
+    }));
+  }
+
+  async saveVenue(venueId: number): Promise<void> {
+    const venue = this.venueDrafts()[venueId];
+    if (!venue) return;
+    try {
+      await this.api.updateVenue({ id: venueId, ...venue });
+      await this.refreshPublicData();
+      this.notify('A helyszín adatai frissültek.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'A helyszínt nem sikerült frissíteni.'), 'error');
+    }
+  }
+
+  selectRoomForEditing(roomId: string): void {
+    const id = Number(roomId);
+    const room = this.meta()?.rooms.find(item => item.id === id);
+    this.editRoomId.set(room?.id ?? null);
+    if (!room) return;
+    this.editRoomName = room.name;
+    this.editRoomRows = room.rowCount;
+    this.editRoomSeatsPerRow = room.seatsPerRow;
+    this.editRoomFrontSector = 'Erkély';
+    this.editRoomRearSector = 'Földszint';
+  }
+
+  async saveRoom(): Promise<void> {
+    const id = this.editRoomId();
+    const room = this.meta()?.rooms.find(item => item.id === id);
+    if (!id || !room) return;
+    try {
+      await this.api.updateRoom({
+        id,
+        venueId: room.venueId,
+        name: this.editRoomName,
+        rowCount: Number(this.editRoomRows),
+        seatsPerRow: Number(this.editRoomSeatsPerRow),
+        frontSector: this.editRoomFrontSector,
+        rearSector: this.editRoomRearSector,
+      });
+      await this.refreshPublicData();
+      await this.loadAdmin();
+      this.notify('A terem neve és székelrendezése frissült.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'A terem módosítását nem sikerült elmenteni.'), 'error');
+    }
   }
 
   async createFilm(): Promise<void> {
@@ -311,6 +395,34 @@ export class App implements OnInit {
       this.notify(errorMessage(error, 'A filmet nem sikerült elmenteni.'), 'error');
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  selectFilmForEditing(filmId: string): void {
+    const id = Number(filmId);
+    const film = this.meta()?.films.find(item => item.id === id);
+    this.editFilmId.set(film?.id ?? null);
+    if (!film) return;
+    this.editFilmTitle = film.title;
+    this.editFilmGenre = film.genre;
+    this.editFilmDuration = film.durationMinutes;
+    this.editFilmDescription = film.description;
+  }
+
+  async saveFilm(): Promise<void> {
+    const filmId = this.editFilmId();
+    if (!filmId) return;
+    try {
+      await this.api.updateFilm(filmId, {
+        title: this.editFilmTitle,
+        genre: this.editFilmGenre,
+        durationMinutes: Number(this.editFilmDuration),
+        description: this.editFilmDescription,
+      });
+      await this.refreshPublicData();
+      this.notify('A film adatai frissültek.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'A film módosítását nem sikerült elmenteni.'), 'error');
     }
   }
 
@@ -346,10 +458,74 @@ export class App implements OnInit {
       this.adminShowId.set(show.id);
       this.newShowStartsAt = this.defaultShowTime();
       await this.refreshPublicData();
+      const savedShow = this.shows().find(item => item.id === show.id);
+      if (savedShow) {
+        this.editShowStartsAt = this.toLocalInputValue(savedShow.startsAt);
+        this.editShowBasePrice = savedShow.basePrice;
+      }
       await this.loadAdmin();
       this.notify('Az új előadás bekerült a műsorba.', 'success');
     } catch (error) {
       this.notify(errorMessage(error, 'Az előadást nem sikerült létrehozni.'), 'error');
+    }
+  }
+
+  async saveShow(): Promise<void> {
+    const showId = this.adminShowId();
+    if (!showId) return;
+    try {
+      await this.api.updateShow(showId, {
+        startsAt: new Date(this.editShowStartsAt).toISOString(),
+        basePrice: Number(this.editShowBasePrice),
+      });
+      await this.refreshPublicData();
+      await this.loadAdmin();
+      this.notify('Az előadás időpontja és alapára frissült.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'Az előadás módosítását nem sikerült elmenteni.'), 'error');
+    }
+  }
+
+  async archiveShow(show: Show): Promise<void> {
+    if (!window.confirm(`Leveszed a műsorról: ${show.title}?`)) return;
+    try {
+      await this.api.archiveShow(show.id);
+      this.adminShowId.set(null);
+      await this.refreshPublicData();
+      await this.loadAdmin();
+      this.notify('Az előadást levetted az aktív műsorról.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'Az előadást nem sikerült levenni a műsorról.'), 'error');
+    }
+  }
+
+  async createVenue(): Promise<void> {
+    try {
+      await this.api.createVenue({ name: this.newVenueName, address: this.newVenueAddress });
+      this.newVenueName = '';
+      this.newVenueAddress = '';
+      await this.refreshPublicData();
+      this.notify('Az új helyszín bekerült a rendszerbe.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'A helyszínt nem sikerült elmenteni.'), 'error');
+    }
+  }
+
+  async createRoom(): Promise<void> {
+    try {
+      await this.api.createRoom({
+        venueId: Number(this.newRoomVenueId),
+        name: this.newRoomName,
+        rowCount: Number(this.newRoomRows),
+        seatsPerRow: Number(this.newRoomSeatsPerRow),
+        frontSector: this.newRoomFrontSector,
+        rearSector: this.newRoomRearSector,
+      });
+      this.newRoomName = '';
+      await this.refreshPublicData();
+      this.notify('A terem és a széktérkép elkészült.', 'success');
+    } catch (error) {
+      this.notify(errorMessage(error, 'A termet nem sikerült létrehozni.'), 'error');
     }
   }
 
@@ -525,6 +701,10 @@ export class App implements OnInit {
     return `${new Intl.NumberFormat('hu-HU').format(value)} Ft`;
   }
 
+  venueName(venueId: number): string {
+    return this.meta()?.venues.find(venue => venue.id === venueId)?.name ?? 'Ismeretlen helyszín';
+  }
+
   date(value: string): string {
     return new Intl.DateTimeFormat('hu-HU', {
       weekday: 'short',
@@ -566,6 +746,12 @@ export class App implements OnInit {
     starts.setMinutes(0, 0, 0);
     starts.setHours(18);
     return `${starts.getFullYear()}-${String(starts.getMonth() + 1).padStart(2, '0')}-${String(starts.getDate()).padStart(2, '0')}T18:00`;
+  }
+
+  private toLocalInputValue(value: string): string {
+    const date = new Date(value);
+    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+    return localDate.toISOString().slice(0, 16);
   }
 
   private notify(text: string, kind: 'success' | 'error'): void {

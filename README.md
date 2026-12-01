@@ -4,24 +4,31 @@ Teljes körű, magyar nyelvű bemutatóalkalmazás mozi- és előadásműsorhoz.
 
 ## Előfeltételek
 
-- Node.js 20.19 vagy újabb és npm
-- Az Angular fejlesztői felülete alapértelmezés szerint a 4200-as, az API a 3000-es porton fut.
+- Node.js 20.19 vagy újabb és npm.
+- A fejlesztői felület a 4201-es, az API a 3001-es porton fut. Ezek a portok elkerülik a már futó Angular és API alkalmazásokkal való ütközést.
 
 ## Telepítés és indítás
 
-A projekt gyökeréből, két külön terminálban:
+A projekt gyökerében telepítsd a függőségeket:
 
 ```powershell
 npm install
 npm --prefix server install
-npm --prefix server run dev
 ```
+
+Indítsd el az API-t az első terminálban:
+
+```powershell
+npm run start:api
+```
+
+Indítsd el az Angular-felületet egy második terminálból:
 
 ```powershell
 npm start
 ```
 
-Nyisd meg a `http://localhost:4200` címet. Az API első indításkor automatikusan létrehozza a `server/data/vigado.sqlite` adatbázist, két helyszín, három terem, mintaszékek, filmek, előadások, valamint demó adminisztrátori és pénztárosi fiókok hozzáadásával. A foglalási és jegyeladási adatok újraindítás után is megmaradnak.
+Nyisd meg a `http://localhost:4201` címet. Az Angular fejlesztői proxy automatikusan a `3001`-es API-hoz irányítja az `/api` és `/uploads` kéréseket. Az API első indításkor automatikusan létrehozza a `server/data/vigado.sqlite` adatbázist, két helyszín, három terem, mintaszékek, filmek, előadások, valamint demó adminisztrátori és pénztárosi fiókok hozzáadásával. A foglalási és jegyeladási adatok újraindítás után is megmaradnak.
 
 **Demó adminisztrátor:** `admin@vigado.local` / `vigado123`  
 **Demó pénztáros:** `penztar@vigado.local` / `vigado123`
@@ -34,7 +41,7 @@ Kártyás tesztfizetéshez készítsd el a `server/.env` fájlt a `server/.env.e
 
 1. Állítsd be a Stripe tesztmódú `STRIPE_SECRET_KEY` és a véletlenszerűen generált `JWT_SECRET` értékét.
 2. Indítsd újra az API-t; a fizetési gomb akkor válik elérhetővé, ha a Stripe kulcs be van állítva.
-3. A sikeresen kifizetett Stripe Checkout-munkamenetek webhook eseményekkel vagy a sikeres visszatérési oldal szerveroldali visszaellenőrzésével kerülnek jeggyé. Webhook teszteléséhez állítsd be a `STRIPE_WEBHOOK_SECRET` értékét, és a Stripe CLI-t irányítsd a `http://localhost:3000/api/payments/webhook` végpontra.
+3. A sikeresen kifizetett Stripe Checkout-munkamenetek webhook eseményekkel vagy a sikeres visszatérési oldal szerveroldali visszaellenőrzésével kerülnek jeggyé. Webhook teszteléséhez állítsd be a `STRIPE_WEBHOOK_SECRET` értékét, és a Stripe CLI-t irányítsd a `http://localhost:3001/api/payments/webhook` végpontra.
 4. A megszakított vagy lejárt fizetések idejére foglalt helyek újra felszabadulnak. A bankkártyaadatokat a Vigadó API nem tárolja.
 
 Valódi vagy tesztmódú fizetésekhez szükség van a Stripe saját fejlesztői fiókjára és titkos kulcsaira; kulcsot ne küldj üzenetben és ne commitolj.
@@ -56,6 +63,7 @@ Valódi vagy tesztmódú fizetésekhez szükség van a Stripe saját fejlesztői
 ```powershell
 npm run build
 npm test
+npm --prefix server test
 ```
 
 ## Arculat

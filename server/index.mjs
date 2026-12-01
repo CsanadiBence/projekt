@@ -17,9 +17,9 @@ const uploadDirectory = resolve(here, 'uploads');
 mkdirSync(uploadDirectory, { recursive: true });
 
 const app = express();
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.PORT ?? 3001);
 const jwtSecret = process.env.JWT_SECRET ?? 'dev-only-change-this-secret';
-const publicBaseUrl = process.env.PUBLIC_BASE_URL ?? 'http://localhost:4200';
+const publicBaseUrl = process.env.PUBLIC_BASE_URL ?? 'http://localhost:4201';
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
@@ -27,7 +27,7 @@ if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
 }
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? 'http://localhost:4200' }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? 'http://localhost:4201' }));
 app.use('/uploads', express.static(uploadDirectory));
 
 class HttpError extends Error {
@@ -59,8 +59,12 @@ function authenticate(roles = []) {
     const token = header?.startsWith('Bearer ') ? header.slice(7) : '';
     if (!token) return next(new HttpError(401, 'Jelentkezz be a folytatáshoz.'));
     try {
-      req.user = jwt.verify(token, jwtSecret);
-      if (roles.length && !roles.includes(req.user.role)) {
+      const signedInUser = jwt.verify(token, jwtSecret);
+      const user = db.prepare('SELECT id, name, role, active FROM users WHERE id = ?')
+        .get(parsePositiveId(signedInUser.sub));
+      if (!user || !user.active) return next(new HttpError(401, 'A felhasználói fiók nem aktív.'));
+      req.user = { ...signedInUser, name: user.name, role: user.role };
+      if (roles.length && !roles.includes(user.role)) {
         return next(new HttpError(403, 'Ehhez a művelethez nincs jogosultságod.'));
       }
       return next();
@@ -167,7 +171,7 @@ function setReservationPaid(reservationId, expectedSessionId = null) {
       'INSERT OR IGNORE INTO tickets (id, reservation_id, seat_id, ticket_code, price, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     );
     for (const seat of seats) {
-      addTicket.run(randomUUID(), reservationId, seat.seat_id, `VG-${randomBytes(4).toString('hex').toUpperCase()}`, seat.price, new Date().toISOString());
+      addTicket.run(randomUUID(), reservationId, seat.seat_id, `VG-${randomBytes(6).toString('hex').toUpperCase()}`, seat.price, new Date().toISOString());
     }
   });
   markPaid.immediate();
@@ -222,7 +226,7 @@ function createOrder({ showId, seatIds, guestName, guestEmail, mode, channel }) 
         'INSERT INTO tickets (id, reservation_id, seat_id, ticket_code, price, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       );
       for (const seat of seats) {
-        addTicket.run(randomUUID(), reservationId, seat.id, `VG-${randomBytes(4).toString('hex').toUpperCase()}`, seat.price, now.toISOString());
+        addTicket.run(randomUUID(), reservationId, seat.id, `VG-${randomBytes(6).toString('hex').toUpperCase()}`, seat.price, now.toISOString());
       }
     }
     return { reservationId, seats };
@@ -324,7 +328,20 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
 app.get('/api/meta', (_req, res) => {
   const venues = db.prepare('SELECT id, name, address FROM venues ORDER BY name').all();
-  const rooms = db.prepare('SELECT id, venue_id AS venueId, name FROM rooms ORDER BY venue_id, name').all();
+  const rooms = db.prepare(`
+    SELECT room.id, room.venue_id AS venueId, room.name,
+      COUNT(DISTINCT seat.row_label) AS rowCount,
+      COALESCE(MAX(row_sizes.seat_count), 0) AS seatsPerRow
+    FROM rooms room
+    LEFT JOIN room_seats seat ON seat.room_id = room.id
+    LEFT JOIN (
+      SELECT room_id, row_label, COUNT(*) AS seat_count
+      FROM room_seats
+      GROUP BY room_id, row_label
+    ) row_sizes ON row_sizes.room_id = room.id AND row_sizes.row_label = seat.row_label
+    GROUP BY room.id
+    ORDER BY room.venue_id, room.name
+  `).all();
   const films = db.prepare(`
     SELECT id, title, genre, duration_minutes AS durationMinutes, description, poster_url AS posterUrl
     FROM films ORDER BY title
@@ -451,7 +468,7 @@ app.post('/api/cashier/reservations/:reservationId/sell', staffOnly, (req, res) 
       'INSERT INTO tickets (id, reservation_id, seat_id, ticket_code, price, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     );
     for (const seat of seats) {
-      addTicket.run(randomUUID(), id, seat.seat_id, `VG-${randomBytes(4).toString('hex').toUpperCase()}`, seat.price, new Date().toISOString());
+      addTicket.run(randomUUID(), id, seat.seat_id, `VG-${randomBytes(6).toString('hex').toUpperCase()}`, seat.price, new Date().toISOString());
     }
   });
   sell.immediate();
@@ -479,6 +496,98 @@ app.get('/api/admin/sales', adminOnly, (req, res) =>
   res.json(listReservations({ ...req.query, status: 'paid' })),
 );
 
+app.post('/api/admin/venues', adminOnly, (req, res) => {
+  requireFields(req.body, ['name', 'address']);
+  const result = db.prepare('INSERT INTO venues (name, address) VALUES (?, ?)')
+    .run(req.body.name.trim(), req.body.address.trim());
+  res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
+
+app.patch('/api/admin/venues/:venueId', adminOnly, (req, res) => {
+  const venueId = parsePositiveId(req.params.venueId);
+  if (!venueId) fail(400, 'Érvénytelen helyszínazonosító.');
+  requireFields(req.body, ['name', 'address']);
+  const result = db.prepare('UPDATE venues SET name = ?, address = ? WHERE id = ?')
+    .run(req.body.name.trim(), req.body.address.trim(), venueId);
+  if (!result.changes) fail(404, 'A helyszín nem található.');
+  res.json({ updated: true });
+});
+
+function validateRoomLayout({ name, rowCount, seatsPerRow, frontSector, rearSector }) {
+  requireFields({ name, frontSector, rearSector }, ['name', 'frontSector', 'rearSector']);
+  const rows = Number(rowCount);
+  const seats = Number(seatsPerRow);
+  if (!Number.isInteger(rows) || rows < 1 || rows > 26) fail(400, 'A sorok száma 1 és 26 közé essen.');
+  if (!Number.isInteger(seats) || seats < 1 || seats > 30) fail(400, 'Soronkét 1 és 30 közötti széket állíthatsz be.');
+  if (frontSector.trim().length > 40 || rearSector.trim().length > 40) {
+    fail(400, 'A szektornevek legfeljebb 40 karakteresek lehetnek.');
+  }
+  return { rows, seats, frontSector: frontSector.trim(), rearSector: rearSector.trim() };
+}
+
+app.post('/api/admin/venues/:venueId/rooms', adminOnly, (req, res) => {
+  const venueId = parsePositiveId(req.params.venueId);
+  if (!venueId) fail(400, 'Érvénytelen helyszínazonosító.');
+  if (!db.prepare('SELECT 1 FROM venues WHERE id = ?').get(venueId)) fail(404, 'A helyszín nem található.');
+  const layout = validateRoomLayout(req.body);
+  const create = db.transaction(() => {
+    const result = db.prepare('INSERT INTO rooms (venue_id, name) VALUES (?, ?)')
+      .run(venueId, req.body.name.trim());
+    const roomId = Number(result.lastInsertRowid);
+    const addSeat = db.prepare(`
+      INSERT INTO room_seats (id, room_id, row_label, seat_number, sector)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    const firstSector = Math.ceil(layout.rows / 2);
+    for (let rowNumber = 1; rowNumber <= layout.rows; rowNumber += 1) {
+      const row = String.fromCharCode(64 + rowNumber);
+      const sector = rowNumber <= firstSector ? layout.frontSector : layout.rearSector;
+      for (let seatNumber = 1; seatNumber <= layout.seats; seatNumber += 1) {
+        addSeat.run(`${roomId}-${row}-${seatNumber}`, roomId, row, seatNumber, sector);
+      }
+    }
+    return roomId;
+  });
+  res.status(201).json({ id: create.immediate() });
+});
+
+app.patch('/api/admin/rooms/:roomId', adminOnly, (req, res) => {
+  const roomId = parsePositiveId(req.params.roomId);
+  const venueId = parsePositiveId(req.body.venueId);
+  if (!roomId || !venueId) fail(400, 'Érvénytelen terem- vagy helyszínazonosító.');
+  const room = db.prepare('SELECT id FROM rooms WHERE id = ? AND venue_id = ?').get(roomId, venueId);
+  if (!room) fail(404, 'A terem nem található ezen a helyszínen.');
+  const layout = validateRoomLayout(req.body);
+  const edit = db.transaction(() => {
+    const hasBookings = db.prepare(`
+      SELECT 1
+      FROM shows show
+      JOIN reservations reservation ON reservation.show_id = show.id
+      WHERE show.room_id = ?
+      LIMIT 1
+    `).get(roomId);
+    if (hasBookings) fail(409, 'A korábbi foglalásokat tartalmazó terem ülésrendje nem módosítható.');
+    db.prepare('DELETE FROM show_seat_settings WHERE seat_id IN (SELECT id FROM room_seats WHERE room_id = ?)')
+      .run(roomId);
+    db.prepare('DELETE FROM room_seats WHERE room_id = ?').run(roomId);
+    db.prepare('UPDATE rooms SET name = ? WHERE id = ?').run(req.body.name.trim(), roomId);
+    const addSeat = db.prepare(`
+      INSERT INTO room_seats (id, room_id, row_label, seat_number, sector)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    const firstSector = Math.ceil(layout.rows / 2);
+    for (let rowNumber = 1; rowNumber <= layout.rows; rowNumber += 1) {
+      const row = String.fromCharCode(64 + rowNumber);
+      const sector = rowNumber <= firstSector ? layout.frontSector : layout.rearSector;
+      for (let seatNumber = 1; seatNumber <= layout.seats; seatNumber += 1) {
+        addSeat.run(`${roomId}-${row}-${seatNumber}`, roomId, row, seatNumber, sector);
+      }
+    }
+  });
+  edit.immediate();
+  res.json({ updated: true });
+});
+
 app.post('/api/admin/films', adminOnly, (req, res) => {
   const { title, genre, durationMinutes, description } = req.body;
   requireFields(req.body, ['title', 'genre', 'description']);
@@ -489,6 +598,20 @@ app.post('/api/admin/films', adminOnly, (req, res) => {
     VALUES (?, ?, ?, ?, '')
   `).run(title.trim(), genre.trim(), duration, description.trim());
   res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
+
+app.put('/api/admin/films/:filmId', adminOnly, (req, res) => {
+  const filmId = parsePositiveId(req.params.filmId);
+  if (!filmId) fail(400, 'Érvénytelen filmazonosító.');
+  requireFields(req.body, ['title', 'genre', 'description']);
+  const duration = Number(req.body.durationMinutes);
+  if (!Number.isInteger(duration) || duration < 1 || duration > 600) fail(400, 'A játékidő érvénytelen.');
+  const result = db.prepare(`
+    UPDATE films SET title = ?, genre = ?, duration_minutes = ?, description = ?
+    WHERE id = ?
+  `).run(req.body.title.trim(), req.body.genre.trim(), duration, req.body.description.trim(), filmId);
+  if (!result.changes) fail(404, 'A film nem található.');
+  res.json({ updated: true });
 });
 
 const posterUpload = multer({
@@ -525,9 +648,39 @@ app.post('/api/admin/shows', adminOnly, (req, res) => {
   const startsAt = new Date(req.body.startsAt);
   if (!filmId || !roomId || Number.isNaN(startsAt.getTime())) fail(400, 'Az előadás adatai érvénytelenek.');
   if (!Number.isInteger(price) || price < 0) fail(400, 'Az alapár nem lehet negatív.');
+  if (!db.prepare('SELECT 1 FROM films WHERE id = ?').get(filmId)) fail(404, 'A film nem található.');
+  if (!db.prepare('SELECT 1 FROM rooms WHERE id = ?').get(roomId)) fail(404, 'A terem nem található.');
+  if (startsAt <= new Date()) fail(400, 'Az előadás kezdése jövőbeli időpont legyen.');
   const result = db.prepare('INSERT INTO shows (film_id, room_id, starts_at, base_price) VALUES (?, ?, ?, ?)')
     .run(filmId, roomId, startsAt.toISOString(), price);
   res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
+
+app.patch('/api/admin/shows/:showId', adminOnly, (req, res) => {
+  const showId = parsePositiveId(req.params.showId);
+  const price = Number(req.body.basePrice);
+  const startsAt = new Date(req.body.startsAt);
+  if (!showId || Number.isNaN(startsAt.getTime())) fail(400, 'Az előadás adatai érvénytelenek.');
+  if (!Number.isInteger(price) || price < 0) fail(400, 'Az alapár nem lehet negatív.');
+  if (startsAt <= new Date()) fail(400, 'Az előadás kezdése jövőbeli időpont legyen.');
+  const result = db.prepare('UPDATE shows SET starts_at = ?, base_price = ? WHERE id = ? AND active = 1')
+    .run(startsAt.toISOString(), price, showId);
+  if (!result.changes) fail(404, 'Az aktív előadás nem található.');
+  res.json({ updated: true });
+});
+
+app.post('/api/admin/shows/:showId/archive', adminOnly, (req, res) => {
+  const showId = parsePositiveId(req.params.showId);
+  if (!showId) fail(400, 'Érvénytelen előadásazonosító.');
+  const hasBookings = db.prepare(`
+    SELECT 1 FROM reservations
+    WHERE show_id = ? AND status IN ('reserved', 'payment_pending', 'paid')
+    LIMIT 1
+  `).get(showId);
+  if (hasBookings) fail(409, 'Foglalással vagy eladott jeggyel rendelkező előadás nem vehető le a műsorról.');
+  const result = db.prepare('UPDATE shows SET active = 0 WHERE id = ? AND active = 1').run(showId);
+  if (!result.changes) fail(404, 'Az aktív előadás nem található.');
+  res.json({ archived: true });
 });
 
 app.put('/api/admin/shows/:showId/sectors/:sector/pricing', adminOnly, (req, res) => {

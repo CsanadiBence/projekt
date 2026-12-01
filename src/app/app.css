@@ -1368,6 +1368,24 @@ td small {
   margin: -5px 0 6px;
 }
 
+.venue-edit-list {
+  gap: 15px;
+}
+
+.venue-edit-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  align-items: end;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #eeeee8;
+}
+
+.venue-edit-list > .eyebrow,
+.venue-edit-list > h2 {
+  margin-bottom: 0;
+}
+
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2072,6 +2090,15 @@ td small {
 
   .admin-columns {
     grid-template-columns: 1fr;
+  }
+
+  .venue-edit-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .venue-edit-row .button {
+    width: fit-content;
   }
 
   .poster-replace {
