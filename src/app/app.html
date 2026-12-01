@@ -1,0 +1,522 @@
+<div class="app-shell">
+  <header class="topbar">
+    <button class="brand" type="button" (click)="setPage('schedule')" aria-label="Vigadó főoldal">
+      <span class="brand-mark" aria-hidden="true">V</span>
+      <span class="brand-copy">
+        <strong>VIGADÓ</strong>
+        <small>KISÚJSZÁLLÁS</small>
+      </span>
+    </button>
+
+    <nav class="main-nav" aria-label="Fő navigáció">
+      <button type="button" [class.nav-active]="page() === 'schedule'" (click)="setPage('schedule')">Műsor</button>
+      <button type="button" [class.nav-active]="page() === 'admin'" (click)="setPage('admin')">Adminisztráció</button>
+      <button type="button" [class.nav-active]="page() === 'cashier'" (click)="setPage('cashier')">Pénztár</button>
+    </nav>
+
+    <div class="account-area">
+      @if (currentUser(); as user) {
+        <span class="account-name">{{ user.name }}</span>
+        <button class="button button-quiet button-small" type="button" (click)="signOut()">Kilépés</button>
+      } @else {
+        <span class="open-label"><i></i> Online jegyfoglalás</span>
+      }
+    </div>
+  </header>
+
+  @if (alert(); as message) {
+    <div class="toast" [class.toast-error]="message.kind === 'error'" [class.toast-success]="message.kind === 'success'" role="status">
+      <span>{{ message.text }}</span>
+      <button type="button" aria-label="Üzenet bezárása" (click)="alert.set(null)">×</button>
+    </div>
+  }
+
+  @if (page() === 'schedule') {
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">MOZI · ELŐADÁS · KÖZÖS ÉLMÉNY</p>
+          <h1>Találkozzunk<br><em>a Vigadóban.</em></h1>
+          <p class="hero-intro">Válaszd ki a következő élményedet, foglald le a helyed, és mi gondoskodunk a többiről.</p>
+          <a class="button button-dark" href="#musor">Műsor megtekintése <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="hero-art" aria-label="A Vigadó egyedi, stilizált emblémája">
+          <div class="hero-sun"></div>
+          <div class="hero-building">
+            <div class="building-roof"></div>
+            <div class="building-body"><span></span><span></span><span></span><span></span></div>
+            <div class="building-base"></div>
+          </div>
+          <p>ESTÉK, AMIKRE<br>EMLÉKEZNI FOGSZ</p>
+          <span class="art-caption">ALAPÍTVA · 1904</span>
+        </div>
+        <div class="hero-bottom">
+          <span>KISÚJSZÁLLÁS · JÁSZ-NAGYKUN-SZOLNOK</span>
+          <span>HELYI TÖRTÉNETEK, NAGY ÉLMÉNYEK</span>
+        </div>
+      </section>
+
+      <section class="schedule-section content-width" id="musor">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">VÁLASZD KI A PROGRAMOD</p>
+            <h2>Aktuális műsor</h2>
+          </div>
+          <div class="filters">
+            <label class="search-field">
+              <span class="sr-only">Keresés a műsorban</span>
+              <span aria-hidden="true">⌕</span>
+              <input type="search" placeholder="Film vagy helyszín" [ngModel]="searchText()" (ngModelChange)="searchText.set($event)">
+            </label>
+            <select aria-label="Szűrés helyszín szerint" [ngModel]="selectedVenue()" (ngModelChange)="selectedVenue.set($event)">
+              <option value="all">Minden helyszín</option>
+              @for (venue of meta()?.venues ?? []; track venue.id) {
+                <option [value]="venue.id">{{ venue.name }}</option>
+              }
+            </select>
+          </div>
+        </div>
+
+        @if (filteredShows().length) {
+          <div class="show-grid">
+            @for (show of filteredShows(); track show.id) {
+              <article class="show-card">
+                <div class="poster" [class.poster-one]="show.filmId % 4 === 1" [class.poster-two]="show.filmId % 4 === 2" [class.poster-three]="show.filmId % 4 === 3" [class.poster-four]="show.filmId % 4 === 0">
+                  @if (show.posterUrl) {
+                    <img [src]="'http://localhost:3000' + show.posterUrl" [alt]="show.title + ' plakátja'">
+                  } @else {
+                    <span class="poster-seal" aria-hidden="true">V</span>
+                    <span class="poster-genre">{{ show.genre }}</span>
+                    <strong>{{ show.title }}</strong>
+                    <span class="poster-footer">KISÚJSZÁLLÁSI VIGADÓ</span>
+                  }
+                  <span class="poster-duration">{{ show.durationMinutes }} perc</span>
+                </div>
+                <div class="show-card-content">
+                  <p class="show-meta">{{ show.genre }} <span>·</span> {{ show.durationMinutes }} perc</p>
+                  <h3>{{ show.title }}</h3>
+                  <p class="show-description">{{ show.description }}</p>
+                  <div class="show-location">
+                    <span aria-hidden="true">⌖</span>
+                    <span>{{ show.venueName }}<small>{{ show.roomName }} · {{ show.venueAddress }}</small></span>
+                  </div>
+                  <div class="show-card-footer">
+                    <div><strong>{{ date(show.startsAt) }}</strong><small>Jegyek {{ currency(show.basePrice) }}-tól</small></div>
+                    <button class="button button-outline" type="button" (click)="selectShow(show)">Helyet választok <span aria-hidden="true">→</span></button>
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        } @else {
+          <div class="empty-state"><span class="empty-icon">◷</span><h3>Most nincs találat</h3><p>Válassz másik szűrőt, vagy nézz vissza később.</p></div>
+        }
+      </section>
+
+      @if (selectedShow(); as show) {
+        <section class="booking-section content-width" aria-labelledby="seat-heading">
+          <div class="booking-heading">
+            <div>
+              <p class="eyebrow">VÁLASSZ HELYET</p>
+              <h2 id="seat-heading">{{ show.title }}</h2>
+              <p>{{ date(show.startsAt) }} <span>·</span> {{ show.venueName }}, {{ show.roomName }}</p>
+            </div>
+            <button type="button" class="button button-quiet" (click)="selectedShow.set(null); seats.set([]); selectedSeatIds.set([])">Bezárás <span aria-hidden="true">×</span></button>
+          </div>
+
+          <div class="booking-layout">
+            <div class="seat-card">
+              <div class="screen-label"><span></span><small>VÁSZON / SZÍNPAD</small><span></span></div>
+              <div class="seat-map">
+                @for (row of seatRows(); track row.row) {
+                  <div class="seat-row">
+                    <span class="row-label">{{ row.row }}</span>
+                    @for (seat of row.seats; track seat.id) {
+                      <button
+                        type="button"
+                        class="seat"
+                        [class.seat-free]="seat.status === 'free'"
+                        [class.seat-reserved]="seat.status === 'reserved'"
+                        [class.seat-sold]="seat.status === 'sold'"
+                        [class.seat-blocked]="seat.status === 'blocked'"
+                        [class.seat-selected]="selectedSeatIds().includes(seat.id)"
+                        [disabled]="seat.status !== 'free' && !selectedSeatIds().includes(seat.id)"
+                        [attr.aria-label]="seat.row + seat.number + ', ' + statusLabel(seat.status) + ', ' + currency(seat.price)"
+                        [attr.aria-pressed]="selectedSeatIds().includes(seat.id)"
+                        (click)="toggleSeat(seat)">
+                        {{ seat.number }}
+                      </button>
+                    }
+                    <span class="row-label">{{ row.row }}</span>
+                  </div>
+                }
+              </div>
+              <div class="seat-legend">
+                <span><i class="legend-free"></i> Szabad</span>
+                <span><i class="legend-selected"></i> Kiválasztott</span>
+                <span><i class="legend-reserved"></i> Foglalt</span>
+                <span><i class="legend-unavailable"></i> Eladva / letiltva</span>
+              </div>
+            </div>
+
+            <aside class="order-card">
+              <p class="eyebrow">FOGLALÁSI ADATOK</p>
+              <h3>Az estéd, a te helyed</h3>
+              <div class="order-detail"><span>Előadás</span><strong>{{ date(show.startsAt) }}</strong></div>
+              <div class="order-detail"><span>Helyszín</span><strong>{{ show.venueName }} · {{ show.roomName }}</strong></div>
+              <div class="order-detail"><span>Kiválasztott szék</span><strong>{{ selectedSeatLabels() || 'Még nincs kiválasztva' }}</strong></div>
+              <div class="order-total"><span>Végösszeg</span><strong>{{ currency(selectedTotal()) }}</strong></div>
+              <form class="stack-form" (ngSubmit)="submitOnlineOrder('reserve')">
+                <label>Név<input name="guestName" [(ngModel)]="guestName" required autocomplete="name" placeholder="Teljes neved"></label>
+                <label>E-mail-cím<input name="guestEmail" [(ngModel)]="guestEmail" required type="email" autocomplete="email" placeholder="nev@email.hu"></label>
+                <button class="button button-dark button-wide" type="submit" [disabled]="busy() || !selectedSeatIds().length">Helyet foglalok</button>
+                @if (meta()?.paymentEnabled) {
+                  <button class="button button-outline button-wide" type="button" [disabled]="busy() || !selectedSeatIds().length" (click)="submitOnlineOrder('pay')">Jegyvásárlás bankkártyával</button>
+                } @else {
+                  <p class="form-note">A kártyás fizetés tesztkulcs beállítása után lesz elérhető. Foglalni addig is tudsz.</p>
+                }
+              </form>
+              <p class="secure-note"><span aria-hidden="true">◇</span> A bankkártyaadatokat a Vigadó rendszere nem tárolja.</p>
+            </aside>
+          </div>
+
+          @if (bookingNotice(); as reservation) {
+            <div class="confirmation-card">
+              <div class="confirmation-icon">✓</div>
+              <div>
+                <p class="eyebrow">VISSZAIGAZOLÁS</p>
+                <h3>{{ reservation.status === 'paid' ? 'A jegyeid elkészültek.' : 'A foglalásod sikeres.' }}</h3>
+                <p>Foglalási azonosító: <strong>{{ reservation.code }}</strong></p>
+                <p>{{ reservation.filmTitle }} · {{ date(reservation.startsAt) }} · {{ reservation.venueName }}, {{ reservation.roomName }}</p>
+                <p>Székek: <strong>{{ reservationSeatLabels(reservation.seats) }}</strong></p>
+                @if (hasTicketCodes(reservation.seats)) {
+                  <div class="ticket-codes">
+                    @for (seat of reservation.seats; track seat.id) {
+                      @if (seat.ticketCode) { <span>{{ seat.row }}{{ seat.number }} · {{ seat.ticketCode }}</span> }
+                    }
+                  </div>
+                }
+              </div>
+              <strong class="confirmation-total">{{ currency(reservation.total) }}</strong>
+            </div>
+          }
+        </section>
+      }
+
+      <section class="values-strip content-width">
+        <div><span class="value-icon">01</span><p><strong>Kisvárosi vendégszeretet</strong><small>Ismerős hely, emlékezetes esték.</small></p></div>
+        <div><span class="value-icon">02</span><p><strong>Biztos helyed van</strong><small>Foglalj egyszerűen, online.</small></p></div>
+        <div><span class="value-icon">03</span><p><strong>Közös élmény</strong><small>Találkozzunk a Vigadóban.</small></p></div>
+      </section>
+    </main>
+  }
+
+  @if (page() === 'admin') {
+    <main class="workspace content-width">
+      @if (currentUser()?.role !== 'admin') {
+        <section class="login-layout">
+          <div class="login-aside">
+            <p class="eyebrow">VIGADÓ · BELSŐ RENDSZER</p>
+            <h1>Jó estét,<br><em>kezdődhet a műsor.</em></h1>
+            <p>Biztonságos belépés munkatársaknak. A hozzáférést a szerver szerepkör alapján ellenőrzi.</p>
+            <div class="login-stamp">V<br><small>1904</small></div>
+          </div>
+          <form class="login-card" (ngSubmit)="signIn()">
+            <p class="eyebrow">ADMINISZTRÁCIÓ</p>
+            <h2>Bejelentkezés</h2>
+            <p>Jelentkezz be a műsor és a jegyeladások kezeléséhez.</p>
+            <label>E-mail-cím<input name="loginEmail" [(ngModel)]="loginEmail" required type="email" autocomplete="username"></label>
+            <label>Jelszó<input name="loginPassword" [(ngModel)]="loginPassword" required type="password" autocomplete="current-password"></label>
+            <button class="button button-dark button-wide" type="submit" [disabled]="busy()">Belépés <span aria-hidden="true">→</span></button>
+            <small class="login-hint">Tesztfiókok és jelszavak a README indítási útmutatójában.</small>
+          </form>
+        </section>
+      } @else {
+        <div class="workspace-heading">
+          <div><p class="eyebrow">VIGADÓ · MUNKATÁRSI FELÜLET</p><h1>Vezérlőpult</h1><p>Műsor, foglalások és értékesítések egy helyen.</p></div>
+          <span class="role-badge">ADMINISZTRÁTOR</span>
+        </div>
+        <div class="workspace-tabs" role="tablist" aria-label="Adminisztrációs menü">
+          <button type="button" [class.tab-active]="adminSection() === 'overview'" (click)="adminSection.set('overview')">Áttekintés</button>
+          <button type="button" [class.tab-active]="adminSection() === 'shows'" (click)="adminSection.set('shows')">Műsor és termek</button>
+          <button type="button" [class.tab-active]="adminSection() === 'accounts'" (click)="adminSection.set('accounts')">Fiókok</button>
+          <button type="button" [class.tab-active]="adminSection() === 'sales'" (click)="adminSection.set('sales'); filterSales()">Jegyeladások</button>
+        </div>
+
+        @if (adminSection() === 'overview' && overview(); as data) {
+          <section class="admin-section">
+            <div class="stats-grid">
+              <article class="stat-card"><span>Aktív foglalás</span><strong>{{ data.stats.reservationCount }}</strong><small>online és pénztári</small></article>
+              <article class="stat-card"><span>Eladott jegy</span><strong>{{ data.stats.ticketsSold }}</strong><small>minden előadás</small></article>
+              <article class="stat-card"><span>Összbevétel</span><strong>{{ currency(data.stats.revenue) }}</strong><small>rögzített eladások</small></article>
+              <article class="stat-card stat-card-muted"><span>Meghirdetett előadás</span><strong>{{ data.shows.length }}</strong><small>aktív műsoridőpont</small></article>
+            </div>
+            <div class="section-heading compact-heading"><div><p class="eyebrow">LEGUTÓBBI TRANZAKCIÓK</p><h2>Foglalások és jegyeladások</h2></div><button class="button button-outline" type="button" (click)="loadAdmin()">Frissítés ↻</button></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Azonosító</th><th>Előadás / helyszín</th><th>Vendég</th><th>Székek</th><th>Állapot</th><th>Csatorna</th><th>Összeg</th></tr></thead>
+                <tbody>
+                  @for (reservation of data.reservations; track reservation.id) {
+                    <tr>
+                      <td><strong>{{ reservation.code }}</strong><small>{{ date(reservation.createdAt) }}</small></td>
+                      <td>{{ reservation.filmTitle }}<small>{{ reservation.venueName }} · {{ reservation.roomName }}</small></td>
+                      <td>{{ reservation.guestName }}<small>{{ reservation.guestEmail }}</small></td>
+                      <td>{{ reservation.seats }}</td>
+                      <td><span class="status-pill" [class.status-paid]="reservation.status === 'paid'" [class.status-pending]="reservation.status !== 'paid'">{{ statusLabel(reservation.status) }}</span></td>
+                      <td>{{ reservation.channel === 'online' ? 'Online' : 'Pénztár' }}</td>
+                      <td>{{ currency(reservation.total) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td class="table-empty" colspan="7">Még nincsenek rögzített foglalások vagy eladások.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        @if (adminSection() === 'shows') {
+          <section class="admin-section">
+            <div class="admin-columns">
+              <form class="panel-card" (ngSubmit)="createFilm()">
+                <p class="eyebrow">MŰSORKEZELÉS</p><h2>Film vagy előadás rögzítése</h2>
+                <label>Cím<input name="filmTitle" [(ngModel)]="filmTitle" required></label>
+                <div class="form-row">
+                  <label>Műfaj<input name="filmGenre" [(ngModel)]="filmGenre" required></label>
+                  <label>Játékidő (perc)<input name="filmDuration" type="number" min="1" [(ngModel)]="filmDuration" required></label>
+                </div>
+                <label>Leírás<textarea name="filmDescription" rows="3" [(ngModel)]="filmDescription" required></textarea></label>
+                <label>Plakát (JPG, PNG, WebP · max. 5 MB)<input type="file" accept="image/jpeg,image/png,image/webp" (change)="selectPoster($event)"></label>
+                <button class="button button-dark" type="submit" [disabled]="busy()">Film mentése</button>
+              </form>
+
+              <form class="panel-card" (ngSubmit)="createShow()">
+                <p class="eyebrow">ÚJ MŰSORIDŐPONT</p><h2>Előadás hozzáadása</h2>
+                <label>Film
+                  <select name="newShowFilm" [(ngModel)]="newShowFilmId" required>
+                    <option value="" disabled>Válassz a műsorból</option>
+                    @for (film of meta()?.films ?? []; track film.id) { <option [value]="film.id">{{ film.title }}</option> }
+                  </select>
+                </label>
+                <label>Helyszín
+                  <select name="newShowVenue" [ngModel]="newShowVenueId()" (ngModelChange)="selectNewShowVenue($event)" required>
+                    @for (venue of meta()?.venues ?? []; track venue.id) { <option [value]="venue.id">{{ venue.name }}</option> }
+                  </select>
+                </label>
+                <label>Terem
+                  <select name="newShowRoom" [ngModel]="newShowRoomId()" (ngModelChange)="newShowRoomId.set($event)" required>
+                    @for (room of roomsForVenue(); track room.id) { <option [value]="room.id">{{ room.name }}</option> }
+                  </select>
+                </label>
+                <div class="form-row">
+                  <label>Kezdés<input name="newShowStartsAt" type="datetime-local" [(ngModel)]="newShowStartsAt" required></label>
+                  <label>Alapár (Ft)<input name="newShowBasePrice" type="number" min="0" [(ngModel)]="newShowBasePrice" required></label>
+                </div>
+                <button class="button button-dark" type="submit">Időpont mentése</button>
+              </form>
+            </div>
+
+            <form class="panel-card poster-replace" (ngSubmit)="replacePoster()">
+              <div><p class="eyebrow">ARCUlATI ANYAGOK</p><h2>Plakát cseréje</h2><p class="panel-description">A módosítás azonnal megjelenik a nyilvános műsorban.</p></div>
+              <label>Film<select name="posterFilm" [(ngModel)]="filmForPosterId" required><option value="" disabled>Válassz filmet</option>@for (film of meta()?.films ?? []; track film.id) { <option [value]="film.id">{{ film.title }}</option> }</select></label>
+              <label>Új plakát<input type="file" accept="image/jpeg,image/png,image/webp" (change)="selectPoster($event)" required></label>
+              <button class="button button-outline" type="submit">Plakát feltöltése</button>
+            </form>
+
+            <div class="panel-card seat-admin-panel">
+              <div class="section-heading compact-heading"><div><p class="eyebrow">ÁRAZÁS ÉS ÜLŐHELYEK</p><h2>Terem beállítása</h2></div>
+                <select aria-label="Előadás kiválasztása" [ngModel]="adminShowId()" (ngModelChange)="chooseAdminShow($event)">
+                  @for (show of overview()?.shows ?? []; track show.id) { <option [value]="show.id">{{ show.title }} · {{ date(show.startsAt) }}</option> }
+                </select>
+              </div>
+              @if (selectedAdminShow(); as show) {
+                <div class="price-rule"><strong>{{ show.title }}</strong><span>Alapár: {{ currency(show.basePrice) }}</span><small>Székár → szektorár → alapár. A letiltott szék a foglalásból és a pénztárból is kiesik.</small></div>
+                <div class="sector-pricing">
+                  <div class="sector-pills">
+                    <button type="button" [class.pill-active]="selectedSector === 'Erkély'" (click)="selectSector('Erkély')">Erkély</button>
+                    <button type="button" [class.pill-active]="selectedSector === 'Földszint'" (click)="selectSector('Földszint')">Földszint</button>
+                  </div>
+                  <label>Szektorár (Ft)<input type="number" min="0" [ngModel]="sectorPriceDraft" (ngModelChange)="setSectorPriceDraft($event)" [ngModelOptions]="{standalone: true}" placeholder="Alapár használata"></label>
+                  <button class="button button-outline button-small" type="button" (click)="saveSectorPrice()">Szektorár mentése</button>
+                </div>
+                <div class="seat-admin-layout">
+                  <div class="seat-map seat-map-admin">
+                    @for (row of adminSeatRows(); track row.row) {
+                      <div class="seat-row"><span class="row-label">{{ row.row }}</span>
+                        @for (seat of row.seats; track seat.id) {
+                          <button type="button" class="seat" [class.seat-free]="seat.status === 'free'" [class.seat-reserved]="seat.status === 'reserved'" [class.seat-sold]="seat.status === 'sold'" [class.seat-blocked]="seat.status === 'blocked'" [class.seat-selected]="adminSeatId() === seat.id" [disabled]="seat.status === 'reserved' || seat.status === 'sold'" (click)="selectAdminSeat(seat)" [attr.aria-label]="seat.row + seat.number + ', ' + statusLabel(seat.status)">{{ seat.number }}</button>
+                        }
+                        <span class="row-label">{{ row.row }}</span>
+                      </div>
+                    }
+                  </div>
+                  @if (selectedAdminSeat(); as seat) {
+                    <div class="seat-edit-card">
+                      <p class="eyebrow">SZÉK BEÁLLÍTÁSA</p><h3>{{ seat.row }}{{ seat.number }}</h3>
+                      <p>Jelenlegi ár: <strong>{{ currency(seat.price) }}</strong></p>
+                      <label>Egyedi székár (Ft)<input type="number" min="0" [ngModel]="seat.customPrice" (ngModelChange)="setAdminSeatPrice($event)" [ngModelOptions]="{standalone: true}" placeholder="Szektor- vagy alapár"></label>
+                      <button type="button" class="button button-outline button-wide" (click)="saveAdminSeat()">Ár mentése</button>
+                      <button type="button" class="button button-quiet button-wide" [disabled]="seat.status === 'reserved' || seat.status === 'sold'" (click)="toggleAdminBlocked(seat)">
+                        {{ seat.status === 'blocked' ? 'Szék újra elérhető' : 'Szék letiltása' }}
+                      </button>
+                    </div>
+                  } @else {
+                    <p class="form-note">Válassz egy szabad vagy letiltott széket az egyedi ár beállításához.</p>
+                  }
+                </div>
+              }
+            </div>
+          </section>
+        }
+
+        @if (adminSection() === 'accounts' && overview(); as data) {
+          <section class="admin-section">
+            <div class="section-heading compact-heading"><div><p class="eyebrow">HOZZÁFÉRÉSEK</p><h2>Munkatársi fiókok</h2></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Név</th><th>E-mail</th><th>Szerepkör</th><th>Állapot</th><th></th></tr></thead>
+                <tbody>
+                  @for (user of data.users; track user.id) {
+                    <tr>
+                      <td><input class="table-input" [name]="'user-name-' + user.id" [(ngModel)]="user.name" aria-label="Munkatárs neve"></td>
+                      <td><input class="table-input" [name]="'user-email-' + user.id" [(ngModel)]="user.email" type="email" aria-label="Munkatárs e-mail-címe"></td>
+                      <td><select [name]="'user-role-' + user.id" [(ngModel)]="user.role" aria-label="Szerepkör"><option value="admin">Adminisztrátor</option><option value="cashier">Pénztáros</option></select></td>
+                      <td><label class="active-toggle"><input type="checkbox" [checked]="user.active === 1" (change)="setStaffUserActive(user, $event)"><span>{{ user.active === 1 ? 'Aktív' : 'Inaktív' }}</span></label></td>
+                      <td><button class="button button-outline button-small" type="button" (click)="updateStaffUser(user)">Mentés</button></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <form class="panel-card new-user-form" (ngSubmit)="createStaffUser()">
+              <div><p class="eyebrow">ÚJ FIÓK</p><h2>Munkatárs hozzáadása</h2></div>
+              <label>Teljes név<input name="newStaffName" [(ngModel)]="newStaffName" required></label>
+              <label>E-mail-cím<input name="newStaffEmail" [(ngModel)]="newStaffEmail" required type="email"></label>
+              <label>Kezdő jelszó<input name="newStaffPassword" [(ngModel)]="newStaffPassword" required type="password" minlength="8"></label>
+              <label>Szerepkör<select name="newStaffRole" [(ngModel)]="newStaffRole"><option value="cashier">Pénztáros</option><option value="admin">Adminisztrátor</option></select></label>
+              <button class="button button-dark" type="submit">Fiók létrehozása</button>
+            </form>
+          </section>
+        }
+
+        @if (adminSection() === 'sales') {
+          <section class="admin-section">
+            <div class="section-heading compact-heading"><div><p class="eyebrow">PÉNZÜGYI ÁTTEKINTÉS</p><h2>Eladott jegyek</h2></div></div>
+            <div class="filter-panel">
+              <label>Kezdő dátum<input type="date" [(ngModel)]="adminDateFrom" [ngModelOptions]="{standalone: true}"></label>
+              <label>Záró dátum<input type="date" [(ngModel)]="adminDateTo" [ngModelOptions]="{standalone: true}"></label>
+              <label>Helyszín<select [(ngModel)]="adminVenueFilter" [ngModelOptions]="{standalone: true}"><option value="">Minden helyszín</option>@for (venue of meta()?.venues ?? []; track venue.id) { <option [value]="venue.id">{{ venue.name }}</option> }</select></label>
+              <label>Előadás<select [(ngModel)]="adminShowFilter" [ngModelOptions]="{standalone: true}"><option value="">Minden előadás</option>@for (show of overview()?.shows ?? []; track show.id) { <option [value]="show.id">{{ show.title }}</option> }</select></label>
+              <button class="button button-dark" type="button" (click)="filterSales()">Szűrés</button>
+            </div>
+            <div class="table-wrap">
+              <table><thead><tr><th>Azonosító / idő</th><th>Előadás</th><th>Székek</th><th>Csatorna</th><th>Jegyek</th><th>Bevétel</th></tr></thead>
+                <tbody>
+                  @for (sale of sales(); track sale.id) {
+                    <tr><td><strong>{{ sale.code }}</strong><small>{{ date(sale.createdAt) }}</small></td><td>{{ sale.filmTitle }}<small>{{ sale.venueName }} · {{ sale.roomName }}</small></td><td>{{ sale.seats }}</td><td>{{ sale.channel === 'online' ? 'Online' : 'Pénztár' }}</td><td>{{ ticketCount(sale.seats) }}</td><td><strong>{{ currency(sale.total) }}</strong></td></tr>
+                  } @empty { <tr><td class="table-empty" colspan="6">Nincs eladás a kiválasztott szűrőkkel.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+      }
+    </main>
+  }
+
+  @if (page() === 'cashier') {
+    <main class="workspace content-width">
+      @if (!currentUser()) {
+        <section class="login-layout">
+          <div class="login-aside cashier-aside">
+            <p class="eyebrow">VIGADÓ · HELYSZÍNI JEGYÉRTÉKESÍTÉS</p>
+            <h1>A pénztár<br><em>nyitva áll.</em></h1>
+            <p>Helyszíni foglalás, jegyeladás és jegykiadás egy közös széktérképen.</p>
+            <div class="login-stamp">V<br><small>1904</small></div>
+          </div>
+          <form class="login-card" (ngSubmit)="signIn()">
+            <p class="eyebrow">PÉNZTÁROS</p><h2>Bejelentkezés</h2>
+            <p>Jelentkezz be a pénztár funkcióinak használatához.</p>
+            <label>E-mail-cím<input name="loginEmail" [(ngModel)]="loginEmail" required type="email" autocomplete="username"></label>
+            <label>Jelszó<input name="loginPassword" [(ngModel)]="loginPassword" required type="password" autocomplete="current-password"></label>
+            <button class="button button-dark button-wide" type="submit" [disabled]="busy()">Belépés <span aria-hidden="true">→</span></button>
+            <small class="login-hint">Tesztfiókok és jelszavak a README indítási útmutatójában.</small>
+          </form>
+        </section>
+      } @else {
+        <div class="workspace-heading">
+          <div><p class="eyebrow">VIGADÓ · HELYSZÍNI ÉRTÉKESÍTÉS</p><h1>Pénztár</h1><p>Ugyanaz a műsor, árlista és ülőhelyállapot, mint az online felületen.</p></div>
+          <span class="role-badge">{{ currentUser()?.role === 'admin' ? 'ADMINISZTRÁTOR' : 'PÉNZTÁROS' }}</span>
+        </div>
+
+        <section class="cashier-layout">
+          <div class="cashier-main panel-card">
+            <p class="eyebrow">ÚJ MŰVELET</p><h2>Előadás és székek</h2>
+            <label>Előadás kiválasztása
+              <select [ngModel]="cashierShowId()" (ngModelChange)="selectCashierShow($event)" [ngModelOptions]="{standalone: true}">
+                <option value="">Válassz időpontot</option>
+                @for (show of shows(); track show.id) { <option [value]="show.id">{{ show.title }} · {{ date(show.startsAt) }} · {{ show.venueName }} / {{ show.roomName }}</option> }
+              </select>
+            </label>
+            @if (cashierShow(); as show) {
+              <div class="cashier-show-info"><strong>{{ show.title }}</strong><span>{{ show.venueName }} · {{ show.roomName }} · {{ date(show.startsAt) }}</span><small>Alapár {{ currency(show.basePrice) }} · a szektor- és székár automatikusan érvényesül</small></div>
+              <div class="screen-label"><span></span><small>VÁSZON / SZÍNPAD</small><span></span></div>
+              <div class="seat-map cashier-seat-map">
+                @for (row of cashierSeatRows(); track row.row) {
+                  <div class="seat-row"><span class="row-label">{{ row.row }}</span>
+                    @for (seat of row.seats; track seat.id) {
+                      <button type="button" class="seat" [class.seat-free]="seat.status === 'free'" [class.seat-reserved]="seat.status === 'reserved'" [class.seat-sold]="seat.status === 'sold'" [class.seat-blocked]="seat.status === 'blocked'" [class.seat-selected]="cashierSeatIds().includes(seat.id)" [disabled]="seat.status !== 'free' && !cashierSeatIds().includes(seat.id)" [attr.aria-label]="seat.row + seat.number + ', ' + statusLabel(seat.status) + ', ' + currency(seat.price)" (click)="toggleCashierSeat(seat)">{{ seat.number }}</button>
+                    }
+                    <span class="row-label">{{ row.row }}</span>
+                  </div>
+                }
+              </div>
+              <div class="seat-legend"><span><i class="legend-free"></i> Szabad</span><span><i class="legend-selected"></i> Kiválasztott</span><span><i class="legend-reserved"></i> Foglalt</span><span><i class="legend-unavailable"></i> Eladva / letiltva</span></div>
+            }
+          </div>
+
+          <aside class="cashier-side">
+            <div class="order-card">
+              <p class="eyebrow">VÁSÁRLÓ ADATAI</p><h3>Rögzítés a pénztárban</h3>
+              <div class="order-detail"><span>Kiválasztott hely</span><strong>{{ cashierSelectedSeats().map(seat => seat.row + seat.number).join(', ') || '—' }}</strong></div>
+              <div class="order-total"><span>Fizetendő</span><strong>{{ currency(cashierTotal()) }}</strong></div>
+              <form class="stack-form" (ngSubmit)="submitCashierOrder()">
+                <label>Név<input name="cashierGuestName" [(ngModel)]="cashierGuestName" required></label>
+                <label>E-mail-cím<input name="cashierGuestEmail" [(ngModel)]="cashierGuestEmail" required type="email"></label>
+                <div class="cashier-actions">
+                  <button type="button" class="button button-outline button-wide" [class.button-choice-active]="cashierMode === 'reserve'" (click)="cashierMode = 'reserve'">Foglalás</button>
+                  <button type="button" class="button button-outline button-wide" [class.button-choice-active]="cashierMode === 'sell'" (click)="cashierMode = 'sell'">Jegyeladás</button>
+                </div>
+                <button class="button button-dark button-wide" type="submit" [disabled]="!cashierShowId() || !cashierSeatIds().length">{{ cashierMode === 'sell' ? 'Eladás véglegesítése' : 'Foglalás rögzítése' }}</button>
+              </form>
+            </div>
+
+            @if (cashierReceipt(); as receipt) {
+              <div class="confirmation-card cashier-receipt">
+                <div class="confirmation-icon">✓</div>
+                <div><p class="eyebrow">{{ receipt.status === 'paid' ? 'JEGY KIADVA' : 'FOGLALÁS RÖGZÍTVE' }}</p><h3>{{ receipt.code }}</h3><p>{{ receipt.filmTitle }} · {{ reservationSeatLabels(receipt.seats) }}</p>
+                  @for (seat of receipt.seats; track seat.id) { @if (seat.ticketCode) { <small class="ticket-code">{{ seat.ticketCode }}</small> } }
+                </div>
+              </div>
+            }
+          </aside>
+        </section>
+
+        <section class="admin-section cashier-reservations">
+          <div class="section-heading compact-heading"><div><p class="eyebrow">PÉNZTÁRI FOGALÁSOK</p><h2>Jegykiadás meglévő foglaláshoz</h2></div><button class="button button-outline" type="button" (click)="loadCashier()">Frissítés ↻</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Azonosító</th><th>Vendég</th><th>Előadás</th><th>Székek</th><th>Összeg</th><th></th></tr></thead><tbody>
+            @for (reservation of cashierOpenReservations(); track reservation.id) {
+              <tr><td><strong>{{ reservation.code }}</strong><small>{{ date(reservation.createdAt) }}</small></td><td>{{ reservation.guestName }}<small>{{ reservation.guestEmail }}</small></td><td>{{ reservation.filmTitle }}<small>{{ reservation.venueName }} · {{ reservation.roomName }}</small></td><td>{{ reservation.seats }}</td><td>{{ currency(reservation.total) }}</td><td><button class="button button-dark button-small" type="button" (click)="issueReservation(reservation.id)">Jegy kiadása</button></td></tr>
+            } @empty { <tr><td class="table-empty" colspan="6">Nincs kiadásra váró pénztári foglalás.</td></tr> }
+          </tbody></table></div>
+        </section>
+      }
+    </main>
+  }
+
+  <footer class="footer">
+    <div class="footer-brand"><span class="brand-mark" aria-hidden="true">V</span><div><strong>VIGADÓ</strong><small>KISÚJSZÁLLÁS</small></div></div>
+    <p>Helyi történetek, nagy élmények.<br><span>5310 Kisújszállás · Szabadság tér 7.</span></p>
+    <small>© {{ 2026 }} Kisújszállási Vigadó</small>
+  </footer>
+</div>
