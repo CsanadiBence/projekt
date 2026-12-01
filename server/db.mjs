@@ -101,18 +101,17 @@ db.exec(`
 `);
 
 function seed() {
-  if (db.prepare('SELECT COUNT(*) AS count FROM venues').get().count > 0) return;
-
-  const addVenue = db.prepare('INSERT INTO venues (id, name, address) VALUES (?, ?, ?)');
+  if (process.env.NODE_ENV === 'production' || process.env.SEED_DEMO_DATA === 'false') return;
+  const addVenue = db.prepare('INSERT OR IGNORE INTO venues (id, name, address) VALUES (?, ?, ?)');
   addVenue.run(1, 'Kisújszállási Vigadó', '5310 Kisújszállás, Szabadság tér 7.');
   addVenue.run(2, 'Vigadó Kamaraterem', '5310 Kisújszállás, Kálvin utca 4.');
 
-  const addRoom = db.prepare('INSERT INTO rooms (id, venue_id, name) VALUES (?, ?, ?)');
+  const addRoom = db.prepare('INSERT OR IGNORE INTO rooms (id, venue_id, name) VALUES (?, ?, ?)');
   addRoom.run(1, 1, 'Nagyterem');
   addRoom.run(2, 1, 'Kisterem');
   addRoom.run(3, 2, 'Kamaraterem');
 
-  const addSeat = db.prepare('INSERT INTO room_seats (id, room_id, row_label, seat_number, sector) VALUES (?, ?, ?, ?, ?)');
+  const addSeat = db.prepare('INSERT OR IGNORE INTO room_seats (id, room_id, row_label, seat_number, sector) VALUES (?, ?, ?, ?, ?)');
   for (const roomId of [1, 2, 3]) {
     for (const row of ['A', 'B', 'C', 'D']) {
       for (let number = 1; number <= 8; number += 1) {
@@ -123,14 +122,23 @@ function seed() {
   }
 
   const addFilm = db.prepare(
-    'INSERT INTO films (id, title, genre, duration_minutes, description, poster_url) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT OR IGNORE INTO films (id, title, genre, duration_minutes, description, poster_url) VALUES (?, ?, ?, ?, ?, ?)',
   );
   addFilm.run(1, 'Az utolsó nyár', 'Dráma', 108, 'Egy folyóparti kisvárosban három régi barát újra egymásra talál.', '');
   addFilm.run(2, 'Kisvárosi fények', 'Vígjáték', 96, 'Könnyed történet váratlan találkozásokról és újrakezdésről.', '');
   addFilm.run(3, 'Űrjárat', 'Kaland', 124, 'Egy fiatal legénység első útja messzebbre vezet, mint tervezték.', '');
   addFilm.run(4, 'Vigadó koncertest', 'Élő koncert', 90, 'Akusztikus est helyi zenészekkel a Vigadó színpadán.', '');
 
-  const addShow = db.prepare('INSERT INTO shows (id, film_id, room_id, starts_at, base_price) VALUES (?, ?, ?, ?, ?)');
+  const addShow = db.prepare(`
+    INSERT INTO shows (id, film_id, room_id, starts_at, base_price)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET starts_at = excluded.starts_at
+    WHERE shows.starts_at <= ? AND NOT EXISTS (
+      SELECT 1 FROM reservations
+      WHERE reservations.show_id = shows.id
+        AND reservations.status IN ('reserved', 'payment_pending', 'paid')
+    )
+  `);
   const now = new Date();
   const showTimes = [
     [1, 1, 0, 18, 30, 2500],
@@ -145,12 +153,12 @@ function seed() {
     starts.setDate(starts.getDate() + dayOffset);
     starts.setHours(hour, minute, 0, 0);
     if (starts <= now) starts.setDate(starts.getDate() + 1);
-    addShow.run(index + 1, filmId, roomId, starts.toISOString(), price);
+    addShow.run(index + 1, filmId, roomId, starts.toISOString(), price, now.toISOString());
   });
 
   const passwordHash = bcrypt.hashSync('vigado123', 10);
   const addUser = db.prepare(
-    'INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT OR IGNORE INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)',
   );
   addUser.run('Vigadó admin', 'admin@vigado.local', passwordHash, 'admin', new Date().toISOString());
   addUser.run('Pénztáros minta', 'penztar@vigado.local', passwordHash, 'cashier', new Date().toISOString());

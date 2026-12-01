@@ -33,7 +33,7 @@ Nyisd meg a `http://localhost:4201` címet. Az Angular fejlesztői proxy automat
 **Demó adminisztrátor:** `admin@vigado.local` / `vigado123`  
 **Demó pénztáros:** `penztar@vigado.local` / `vigado123`
 
-Ezek a nyilvános, helyi bemutatóhoz készült fiókok. Éles vagy nyilvánosan elérhető telepítésnél cseréld le a demó jelszavakat, és ne hagyd bekapcsolva a demóadatok inicializálását.
+Ezek a nyilvános, helyi bemutatóhoz készült fiókok. Éles vagy nyilvánosan elérhető telepítésnél állítsd be a `SEED_DEMO_DATA=false` változót és a saját kezdeti fiókokat. Az indításkor ellenőrzött demóadat-feltöltés az adatbázis újraindítása esetén is megőrzi a már rögzített foglalásokat és eladásokat.
 
 ## Stripe tesztfizetés
 
